@@ -3,14 +3,17 @@ name: Windows release
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency: windows-release
+
 jobs:
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     permissions:
       contents: write
@@ -18,23 +21,53 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - name: Verify the tag matches the app version
-        shell: pwsh
-        run: |
-          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag does not match app version $version" }
-      - run: npm ci
-      - run: npm run tauri -- build --target x86_64-pc-windows-msvc
-      - name: Publish the Windows installer
+      - name: Select the unpublished version tag
+        id: version
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) { throw "Tag does not match app version $version" }
+          $release = @(gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName | ConvertFrom-Json)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($release.tagName -contains $tag) { return }
+          $tagRef = "refs/tags/$tag"
+          git ls-remote --exit-code origin $tagRef
+          if ($LASTEXITCODE -eq 2 -and $env:GITHUB_REF_TYPE -ne 'tag') { return }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@v4
+        if: steps.version.outputs.tag != ''
+        with:
+          ref: refs/tags/${{ steps.version.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.tag != ''
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+        if: steps.version.outputs.tag != ''
+      - name: Build the tagged Windows installer
+        if: steps.version.outputs.tag != ''
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:RELEASE_TAG -ne "v$version") { throw "Tag does not match app version $version" }
+          npm run tauri -- build --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Publish the Windows installer
+        if: steps.version.outputs.tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $tag = $env:RELEASE_TAG
           $installers = @(Get-ChildItem 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis' -Filter '*_x64-setup.exe' -File)
           if ($installers.Count -ne 1) { throw 'Expected exactly one x64 NSIS installer' }
           $asset = Join-Path $env:RUNNER_TEMP "KStock-$tag-windows-x64-setup.exe"

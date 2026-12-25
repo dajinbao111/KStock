@@ -41,6 +41,16 @@ async fn save_item(db: State<'_, Database>, id: Option<i64>, fields: ItemFields)
 }
 
 #[tauri::command]
+async fn list_recipients(db: State<'_, Database>) -> Result<Vec<String>> {
+    db.access(|conn| db::list_recipients(conn))
+}
+
+#[tauri::command]
+async fn add_recipient(db: State<'_, Database>, name: String) -> Result<()> {
+    db.access(|conn| db::add_recipient(conn, &name))
+}
+
+#[tauri::command]
 async fn register(db: State<'_, Database>, item_id: i64, movement: Movement) -> Result<()> {
     db.access(|conn| db::register(conn, item_id, &movement))
 }
@@ -106,6 +116,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_items,
             save_item,
+            list_recipients,
+            add_recipient,
             register,
             ledger,
             commit_import,

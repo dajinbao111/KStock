@@ -113,6 +113,8 @@ td small { display: block; color: var(--muted); margin-top: 4px; white-space: pr
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .form-body label, .editor label:not(.check), .confirm-panel label:not(.check) { display: grid; gap: 5px; font-weight: 600; margin-top: 12px; }
 .field-grid { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+.recipient-field { margin-top: 5px; }
+.recipient-field button { flex: none; }
 .item-picker { position: relative; }
 .form-body .item-picker label { margin-bottom: 5px; }
 .item-options { position: absolute; top: calc(100% + 4px); z-index: 2; width: 100%; max-height: 230px; overflow: auto; background: var(--field); border: 1px solid var(--field-border); border-radius: 7px; box-shadow: 0 6px 20px #172f2729; }

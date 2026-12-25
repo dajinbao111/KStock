@@ -113,8 +113,51 @@ pub fn open(path: &Path) -> Result<Connection> {
         tx.execute_batch("ALTER TABLE items DROP COLUMN reorder_level")
             .map_err(sql)?;
     }
+    let version: i64 = tx
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(sql)?;
+    if version < 1 {
+        tx.execute_batch(
+            "CREATE TABLE recipients (name TEXT PRIMARY KEY NOT NULL CHECK (length(trim(name)) > 0)) WITHOUT ROWID;",
+        ).map_err(sql)?;
+        collect_recipients(&tx)?;
+        tx.pragma_update(None, "user_version", 1).map_err(sql)?;
+    }
     tx.commit().map_err(sql)?;
     Ok(conn)
+}
+
+fn collect_recipients(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "INSERT INTO recipients (name) SELECT DISTINCT trim(recipient) FROM movements
+         WHERE kind = 'out' ON CONFLICT(name) DO NOTHING;",
+    )
+    .map_err(sql)
+}
+
+pub fn list_recipients(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn
+        .prepare("SELECT name FROM recipients ORDER BY name COLLATE NOCASE, name")
+        .map_err(sql)?;
+    let rows = stmt.query_map([], |row| row.get(0)).map_err(sql)?;
+    rows.collect::<rusqlite::Result<_>>().map_err(sql)
+}
+
+pub fn add_recipient(conn: &Connection, name: &str) -> Result<()> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("请输入领用人姓名。".into());
+    }
+    let added = conn
+        .execute(
+            "INSERT INTO recipients (name) VALUES (?) ON CONFLICT(name) DO NOTHING",
+            [name],
+        )
+        .map_err(sql)?;
+    if added == 0 {
+        return Err("该领用人已存在，请直接选择。".into());
+    }
+    Ok(())
 }
 
 fn check_fields(fields: &ItemFields) -> Result<()> {
@@ -309,6 +352,17 @@ pub fn register(conn: &mut Connection, item_id: i64, movement: &Movement) -> Res
         .optional()
         .map_err(sql)?
         .ok_or("该物品不存在。")?;
+    if matches!(movement.kind, Kind::Out)
+        && !tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM recipients WHERE name = ?)",
+                [movement.recipient.trim()],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(sql)?
+    {
+        return Err("请从领用人档案选择领用人。".into());
+    }
     insert_movement(&tx, item_id, movement)?;
     if matches!(movement.kind, Kind::Out) {
         let negative: Option<(String, i64)> = tx.query_row(
@@ -389,6 +443,7 @@ pub fn commit_import(conn: &mut Connection, batch: &ImportBatch) -> Result<()> {
             ));
         }
     }
+    collect_recipients(&tx)?;
     tx.commit().map_err(sql)
 }
 

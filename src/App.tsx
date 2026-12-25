@@ -5,7 +5,7 @@ import { localDate, monthView, type Item, type ItemFields, type Ledger, type Mov
 import { Icon } from './Icon';
 import { ImportPanel } from './ImportPanel';
 import { Modal } from './Modal';
-import { ThemePicker } from './ThemePicker';
+import { ThemeToggle } from './ThemeToggle';
 
 const nav = [
   { id: 'items', name: '物品库存', icon: 'box', text: '查看实时库存、维护物品档案和补货线。' },
@@ -44,7 +44,7 @@ export function App() {
       <div className="local-state"><span />本机台账<small>数据保存在安装目录的 data 文件夹</small></div>
     </aside>
     <main>
-      <header className="topline"><span>工作台 <b>/</b> {active.name}</span><div className="topline-tools"><ThemePicker/><time dateTime={today}>{today}</time></div></header>
+      <header className="topline"><span>工作台 <b>/</b> {active.name}</span><div className="topline-tools"><ThemeToggle/><time dateTime={today}>{today}</time></div></header>
       <div className="content">
         <div className="page-heading"><div><h1>{active.name}</h1><p>{active.text}</p></div>{tab === 'items' && items && <button className="primary" onClick={() => setItemEdit('new')}><Icon name="plus"/>新增物品</button>}</div>
         {message && <div className={`notice ${message.error ? 'error' : 'success'}`} role={message.error ? 'alert' : 'status'}><Icon name={message.error ? 'alert' : 'check'}/><span>{message.text}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setMessage(undefined)}><Icon name="close"/></button></div>}

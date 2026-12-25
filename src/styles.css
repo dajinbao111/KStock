@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   font: 14px/1.5 "Microsoft YaHei UI", "PingFang SC", sans-serif;
   color: var(--ink);
   background: light-dark(#f3f5ef, #131b18);
@@ -25,7 +25,6 @@
   --error-ink: light-dark(#963a31, #ffb4a9);
   --error-surface: light-dark(#fff0eb, #3c2724);
 }
-:root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -59,10 +58,8 @@ p { color: var(--muted); }
 main { overflow: auto; min-width: 0; }
 .topline { display: flex; align-items: center; justify-content: space-between; height: 59px; padding: 0 30px; border-bottom: 1px solid var(--border); background: light-dark(#f9fbf5, #1a2520); color: var(--muted); font-size: 12px; }
 .topline b { color: var(--muted); margin: 0 7px; }
-.topline-tools, .theme-picker { display: flex; align-items: center; }
-.topline-tools { gap: 16px; }
-.theme-picker { gap: 7px; white-space: nowrap; }
-.theme-picker select { min-height: 30px; padding: 4px 7px; }
+.topline-tools { display: flex; align-items: center; gap: 14px; }
+.theme-toggle { width: 36px; min-height: 36px; padding: 0; color: var(--accent); }
 .topline time { font-variant-numeric: tabular-nums; }
 .content { max-width: 1540px; margin: auto; padding: 30px; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 22px; }

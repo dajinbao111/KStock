@@ -1,0 +1,43 @@
+name: Windows release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Verify the tag matches the app version
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag does not match app version $version" }
+      - run: npm ci
+      - run: npm run tauri -- build --target x86_64-pc-windows-msvc
+      - name: Publish the Windows installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $installers = @(Get-ChildItem 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis' -Filter '*_x64-setup.exe' -File)
+          if ($installers.Count -ne 1) { throw 'Expected exactly one x64 NSIS installer' }
+          $asset = Join-Path $env:RUNNER_TEMP "KStock-$tag-windows-x64-setup.exe"
+          Copy-Item -LiteralPath $installers[0].FullName -Destination $asset
+          gh release create $tag $asset --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes --title "KStock $tag" --latest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -91,6 +91,7 @@ export function readWorkbook(data: ArrayBuffer | Uint8Array, fileName: string): 
       cols.push({ month, c });
     }
     if (!cols.length) throw new Error('未找到按月排列的入库、出库列。');
+    cols.sort((a, b) => b.month - a.month);
     const num = (r: number, c: number, blankZero: boolean, negative = false) => {
       const address = XLSX.utils.encode_cell({ r, c });
       const cell = sheet[address];
@@ -164,7 +165,7 @@ export function checkWorkbook(book: SourceBook, today = localDate()): RowCheck[]
 export function prepareBatch(book: SourceBook, checks: RowCheck[], reviewNote: string): ImportBatch {
   if (checks.some(check => check.issues.length)) throw new Error('还存在未解决的校验问题。');
   return { sourceName: book.fileName, openingDate: book.openingDate, reviewNote,
-    items: checks.map(({ row, movements }) => ({ name: row.name, spec: row.spec, unit: row.unit, reorderLevel: null,
+    items: checks.map(({ row, movements }) => ({ name: row.name, spec: row.spec, unit: row.unit,
       openingQty: row.opening, sourceStock: row.stock, movements })),
   };
 }

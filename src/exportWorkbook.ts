@@ -7,7 +7,7 @@ export async function makeLedgerExcel(ledger: Ledger, year: number): Promise<Arr
   const sheet = book.addWorksheet('Sheet1', { views: [{ state: 'frozen', xSplit: 2, ySplit: 3 }] });
   const sameYear = ledger.initialDate?.slice(0, 4) === String(year);
   const first = sameYear ? Number(ledger.initialDate!.slice(5, 7)) : 1;
-  const period = Array.from({ length: 13 - first }, (_, index) => first + index);
+  const period = Array.from({ length: 13 - first }, (_, index) => 12 - index);
   const end = 6 + period.length * 2;
   sheet.getRow(1).values = [`${year}年办公用品出入库登记表`];
   const stamp = sameYear ? `${first}.${Number(ledger.initialDate!.slice(8))}` : '1.1';
@@ -27,13 +27,12 @@ export async function makeLedgerExcel(ledger: Ledger, year: number): Promise<Arr
   for (const [index, item] of ledger.items.entries()) {
     const row = index + 4;
     const views = period.map(month => monthView(item, `${year}-${String(month).padStart(2, '0')}`));
-    const last = views[views.length - 1];
-    const remarks = views.flatMap(view => view.recipients.map(m => `${Number(m.date.slice(5, 7))}.${Number(m.date.slice(8))}${m.recipient}领取${m.qty}${item.unit}`));
-    sheet.getRow(row).values = [index + 1, item.spec ? `${item.name}\n${item.spec}` : item.name, item.unit, views[0].opening, null,
-      remarks.join('；'), ...views.flatMap(view => [view.received || null, view.issued || null])];
+    const remarks = views.flatMap(view => view.recipients.map(m => `${Number(m.date.slice(5, 7))}.${Number(m.date.slice(8))}${m.recipient}领取${m.qty}${item.unit}`)).join('；');
+    sheet.getRow(row).values = [index + 1, item.spec ? `${item.name}\n${item.spec}` : item.name, item.unit, views[views.length - 1].opening, null,
+      remarks, ...views.flatMap(view => [view.received || null, view.issued || null])];
     const sums = period.map((_, i) => `+${sheet.getCell(row, 7 + i * 2).address}-${sheet.getCell(row, 8 + i * 2).address}`);
-    sheet.getCell(row, 5).value = { formula: `D${row}${sums.join('')}`, result: last.closing };
-    const remarkLines = Math.ceil(remarks.join('；').length / 20);
+    sheet.getCell(row, 5).value = { formula: `D${row}${sums.join('')}`, result: views[0].closing };
+    const remarkLines = Math.ceil(remarks.length / 20);
     const nameLines = [item.name, ...item.spec.split('\n')].filter(Boolean).reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 26)), 0);
     sheet.getRow(row).height = Math.min(409, Math.max(26, Math.max(nameLines, remarkLines) * 13));
   }

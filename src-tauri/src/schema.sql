@@ -6,7 +6,6 @@ CREATE TABLE IF NOT EXISTS items (
   name TEXT NOT NULL CHECK (length(trim(name)) > 0),
   spec TEXT NOT NULL,
   unit TEXT NOT NULL CHECK (length(trim(unit)) > 0),
-  reorder_level INTEGER CHECK (reorder_level >= 0),
   opening_date TEXT,
   opening_qty INTEGER NOT NULL DEFAULT 0 CHECK (opening_qty >= 0),
   UNIQUE (name, spec, unit)

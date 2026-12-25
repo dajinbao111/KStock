@@ -1,5 +1,5 @@
 export type Notify = (text: string, error?: boolean) => void;
-export type ItemFields = { name: string; spec: string; unit: string; reorderLevel: number | null };
+export type ItemFields = { name: string; spec: string; unit: string };
 export type Item = ItemFields & { id: number; stock: number };
 export type Movement = {
   kind: 'in' | 'out'; date: string; qty: number; recipient: string; note: string; monthOnly: boolean;
@@ -9,6 +9,26 @@ export type Ledger = { initialDate: string | null; items: LedgerItem[] };
 export type ImportItem = ItemFields & { openingQty: number; sourceStock: number; movements: Movement[] };
 export type ImportBatch = { sourceName: string; openingDate: string; reviewNote: string; items: ImportItem[] };
 
+export function itemSearch(query: string): (item: ItemFields) => boolean {
+  const parts = query.normalize('NFKC').toLowerCase().trim().split(/\s+/u).filter(Boolean);
+  return item => {
+    if (!parts.length) return true;
+    const fields = [item.name, item.spec, item.unit].map(field => field.normalize('NFKC').toLowerCase());
+    return parts.every(part => fields.some(field => {
+      let start = 0;
+      for (const char of part) {
+        const found = field.indexOf(char, start);
+        if (found < 0) return false;
+        start = found + char.length;
+      }
+      return true;
+    }));
+  };
+}
+
+export function newestFirst(a: { date: string }, b: { date: string }) {
+  return a.date > b.date ? -1 : a.date < b.date ? 1 : 0;
+}
 export function localDate(date = new Date()) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
@@ -26,5 +46,5 @@ export function monthView(item: LedgerItem, month: string) {
     if (movement.kind === 'in') received += movement.qty;
     else { issued += movement.qty; recipients.push(movement); }
   }
-  return { opening, received, issued, closing: opening + received - issued, recipients };
+  return { opening, received, issued, closing: opening + received - issued, recipients: recipients.sort(newestFirst) };
 }

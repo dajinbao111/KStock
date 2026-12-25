@@ -8,8 +8,7 @@ pub use storage::open_installed;
 
 pub type Result<T, E = String> = std::result::Result<T, E>;
 const MAX_QTY: i64 = 1_000_000_000;
-const ITEMS_SQL: &str =
-    "SELECT i.id, i.name, i.spec, i.unit, i.reorder_level, i.opening_date, i.opening_qty,
+const ITEMS_SQL: &str = "SELECT i.id, i.name, i.spec, i.unit, i.opening_date, i.opening_qty,
     i.opening_qty + COALESCE((SELECT SUM(CASE m.kind WHEN 'in' THEN m.qty ELSE -m.qty END)
     FROM movements m WHERE m.item_id=i.id), 0) FROM items i ORDER BY i.id";
 
@@ -19,7 +18,6 @@ pub struct ItemFields {
     pub name: String,
     pub spec: String,
     pub unit: String,
-    pub reorder_level: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -96,23 +94,32 @@ fn sql(error: rusqlite::Error) -> String {
 }
 
 pub fn open(path: &Path) -> Result<Connection> {
-    let conn = Connection::open(path).map_err(sql)?;
+    let mut conn = Connection::open(path).map_err(sql)?;
     conn.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(sql)?;
     conn.execute_batch(include_str!("schema.sql"))
         .map_err(sql)?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(sql)?;
+    let has_reorder_level: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('items') WHERE name='reorder_level')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(sql)?;
+    if has_reorder_level {
+        tx.execute_batch("ALTER TABLE items DROP COLUMN reorder_level")
+            .map_err(sql)?;
+    }
+    tx.commit().map_err(sql)?;
     Ok(conn)
 }
 
 fn check_fields(fields: &ItemFields) -> Result<()> {
     if fields.name.trim().is_empty() || fields.unit.trim().is_empty() {
         return Err("名称和单位不能为空。".into());
-    }
-    if fields
-        .reorder_level
-        .is_some_and(|qty| !(0..=MAX_QTY).contains(&qty))
-    {
-        return Err("补货线必须是 0 到 10 亿之间的整数。".into());
     }
     Ok(())
 }
@@ -153,8 +160,17 @@ fn insert_item(
     qty: i64,
 ) -> Result<i64> {
     check_fields(fields)?;
-    conn.execute("INSERT INTO items(name,spec,unit,reorder_level,opening_date,opening_qty) VALUES (?,?,?,?,?,?)",
-        params![fields.name.trim(), fields.spec.trim(), fields.unit.trim(), fields.reorder_level, date, qty]).map_err(sql)?;
+    conn.execute(
+        "INSERT INTO items(name,spec,unit,opening_date,opening_qty) VALUES (?,?,?,?,?)",
+        params![
+            fields.name.trim(),
+            fields.spec.trim(),
+            fields.unit.trim(),
+            date,
+            qty
+        ],
+    )
+    .map_err(sql)?;
     Ok(conn.last_insert_rowid())
 }
 
@@ -165,12 +181,11 @@ pub fn save_item(conn: &Connection, id: Option<i64>, fields: &ItemFields) -> Res
     check_fields(fields)?;
     let updated = conn
         .execute(
-            "UPDATE items SET name=?,spec=?,unit=?,reorder_level=? WHERE id=?",
+            "UPDATE items SET name=?,spec=?,unit=? WHERE id=?",
             params![
                 fields.name.trim(),
                 fields.spec.trim(),
                 fields.unit.trim(),
-                fields.reorder_level,
                 id
             ],
         )
@@ -198,9 +213,8 @@ fn read_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
             name: row.get(1)?,
             spec: row.get(2)?,
             unit: row.get(3)?,
-            reorder_level: row.get(4)?,
         },
-        stock: row.get(7)?,
+        stock: row.get(6)?,
     })
 }
 
@@ -221,15 +235,15 @@ pub fn ledger(conn: &Connection, year: i32) -> Result<Ledger> {
         .query_map([], |row| {
             Ok(LedgerItem {
                 item: read_item(row)?,
-                opening_date: row.get(5)?,
-                opening_qty: row.get(6)?,
+                opening_date: row.get(4)?,
+                opening_qty: row.get(5)?,
                 movements: Vec::new(),
             })
         })
         .map_err(sql)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(sql)?;
-    let mut stmt = conn.prepare("SELECT item_id,kind,date,qty,recipient,note,month_only FROM movements WHERE date >= ? AND date < ? ORDER BY item_id,date,kind,id").map_err(sql)?;
+    let mut stmt = conn.prepare("SELECT item_id,kind,date,qty,recipient,note,month_only FROM movements WHERE date >= ? AND date < ? ORDER BY item_id,date DESC,id DESC").map_err(sql)?;
     let mut rows = stmt.query(params![from, before]).map_err(sql)?;
     let mut pos = 0;
     while let Some(row) = rows.next().map_err(sql)? {

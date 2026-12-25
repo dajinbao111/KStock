@@ -1,14 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from './api';
 import { makeLedgerExcel } from './exportWorkbook';
-import { localDate, monthView, type Item, type ItemFields, type Ledger, type Movement, type Notify } from './model';
+import { itemSearch, localDate, monthView, type Item, type ItemFields, type Ledger, type Movement, type Notify } from './model';
+import { ItemPicker } from './ItemPicker';
 import { Icon } from './Icon';
 import { ImportPanel } from './ImportPanel';
 import { Modal } from './Modal';
 import { ThemeToggle } from './ThemeToggle';
 
 const nav = [
-  { id: 'items', name: '物品库存', icon: 'box', text: '查看实时库存、维护物品档案和补货线。' },
+  { id: 'items', name: '物品库存', icon: 'box', text: '查看实时库存、筛选零库存物品和维护档案。' },
   { id: 'register', name: '出入库登记', icon: 'transfer', text: '为已有物品登记入库或领用，库存自动更新。' },
   { id: 'reports', name: '月度台账', icon: 'report', text: '按月核对物品的入库、出库与每笔领用，并按年导出 Excel。' },
   { id: 'import', name: 'Excel 初始化', icon: 'upload', text: '上传原始台账，核对库存和领用明细，再确认写入。' },
@@ -31,7 +32,6 @@ export function App() {
   useEffect(() => { void refresh(); }, []);
   const active = nav.find(page => page.id === tab)!;
   const today = localDate();
-  const low = items?.filter(item => item.reorderLevel !== null && item.stock < item.reorderLevel).length ?? 0;
   function goTo(next: Tab) { setMessage(undefined); setTab(next); }
   function register(itemId: number, next: Movement['kind']) {
     setSelected(itemId); setKind(next); goTo('register');
@@ -40,7 +40,7 @@ export function App() {
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark"><Icon name="box" /></span><div><strong>办公用品台账</strong><small>KSTOCK</small></div></div>
       <div className="nav-label">工作台</div>
-      <nav aria-label="工作台">{nav.map(page => <button className={tab === page.id ? 'nav active' : 'nav'} key={page.id} aria-current={tab === page.id ? 'page' : undefined} onClick={() => goTo(page.id)}><Icon name={page.icon}/>{page.name}{page.id === 'items' && low > 0 && <span className="nav-count">{low}</span>}</button>)}</nav>
+      <nav aria-label="工作台">{nav.map(page => <button className={tab === page.id ? 'nav active' : 'nav'} key={page.id} aria-current={tab === page.id ? 'page' : undefined} onClick={() => goTo(page.id)}><Icon name={page.icon}/>{page.name}</button>)}</nav>
       <div className="local-state"><span />本机台账<small>数据保存在安装目录的 data 文件夹</small></div>
     </aside>
     <main>
@@ -49,7 +49,7 @@ export function App() {
         <div className="page-heading"><div><h1>{active.name}</h1><p>{active.text}</p></div>{tab === 'items' && items && <button className="primary" onClick={() => setItemEdit('new')}><Icon name="plus"/>新增物品</button>}</div>
         {message && <div className={`notice ${message.error ? 'error' : 'success'}`} role={message.error ? 'alert' : 'status'}><Icon name={message.error ? 'alert' : 'check'}/><span>{message.text}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setMessage(undefined)}><Icon name="close"/></button></div>}
         {loadError ? <div className="panel empty"><strong>无法打开台账</strong><p>{loadError}</p><button onClick={refresh}>重试</button></div> : !items ? <div className="panel empty" role="status">正在打开本机台账…</div> : <>
-          {tab === 'items' && <Inventory items={items} low={low} edit={setItemEdit} register={register} openImport={() => goTo('import')}/>}
+          {tab === 'items' && <Inventory items={items} edit={setItemEdit} register={register} openImport={() => goTo('import')}/>}
           {tab === 'register' && <Register items={items} selected={selected} setSelected={setSelected} kind={kind} setKind={setKind} today={today} refresh={refresh} notify={notify} add={() => setItemEdit('new')}/>}
           {tab === 'reports' && <Reports today={today} notify={notify}/>}
           <div hidden={tab !== 'import'}><ImportPanel initialized={items.length > 0} notify={notify} complete={async () => { await refresh(); goTo('items'); }}/></div>
@@ -60,22 +60,21 @@ export function App() {
   </div>;
 }
 
-function Inventory({ items, low, edit, register, openImport }: { items: Item[]; low: number; edit: (item: Item) => void; register: (id: number, kind: Movement['kind']) => void; openImport: () => void }) {
+function Inventory({ items, edit, register, openImport }: { items: Item[]; edit: (item: Item) => void; register: (id: number, kind: Movement['kind']) => void; openImport: () => void }) {
   const [search, setSearch] = useState('');
-  const [onlyLow, setOnlyLow] = useState(false);
-  const countZero = items.filter(item => item.stock === 0).length;
-  const matching = items.filter(i => (!onlyLow || (i.reorderLevel !== null && i.stock < i.reorderLevel)) && `${i.name} ${i.spec} ${i.unit}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const [onlyZero, setOnlyZero] = useState(false);
+  const zeroItems = items.filter(item => item.stock === 0);
+  const matching = (onlyZero ? zeroItems : items).filter(itemSearch(search));
   return <>
     <div className="metrics">
       <div className="metric"><span><Icon name="box"/>物品种类</span><strong>{items.length}</strong></div>
-      <button className={`metric warning ${onlyLow ? 'chosen' : ''}`} aria-pressed={onlyLow} onClick={() => setOnlyLow(!onlyLow)}><span><Icon name="alert"/>待补货</span><strong>{low}</strong></button>
-      <div className="metric"><span><Icon name="report"/>零库存</span><strong>{countZero}</strong></div>
+      <button className="metric zero-metric" type="button" aria-pressed={onlyZero} onClick={() => setOnlyZero(!onlyZero)}><span><Icon name="alert"/>零库存</span><strong>{zeroItems.length}</strong></button>
     </div>
     <section className="panel">
-      <div className="panel-header"><div><h2>库存清单</h2><p>{onlyLow ? '仅显示低于补货线的物品' : `${items.length} 种物品`}</p></div><label className="search"><Icon name="search"/><input aria-label="搜索物品" placeholder="搜索名称、规格或单位" value={search} onChange={e => setSearch(e.target.value)}/></label></div>
-      {items.length === 0 ? <div className="empty"><span className="empty-icon"><Icon name="box"/></span><strong>还没有物品</strong><p>已有 Excel 台账？可以一次导入，不用逐项录入。</p><button onClick={openImport}><Icon name="upload"/>导入现有台账</button></div> : <div className="table-wrap"><table><thead><tr><th>物品 / 规格</th><th>单位</th><th className="number">当前库存</th><th className="number">补货线</th><th>状态</th><th>操作</th></tr></thead><tbody>
-        {matching.map(item => { const warning = item.reorderLevel !== null && item.stock < item.reorderLevel; return <tr key={item.id}><td><strong>{item.name}</strong>{item.spec && <small>{item.spec}</small>}</td><td>{item.unit}</td><td className={`number stock ${warning ? 'low' : ''}`}>{item.stock}</td><td className="number">{item.reorderLevel ?? '—'}</td><td><span className={`tag ${warning ? 'warn' : item.stock ? 'ok' : ''}`}>{warning ? '待补货' : item.stock === 0 ? '无库存' : '正常'}</span></td><td><div className="row-actions"><button onClick={() => register(item.id, 'in')}>入库</button><button onClick={() => register(item.id, 'out')}>领用</button><button onClick={() => edit(item)}>编辑</button></div></td></tr>; })}
-        {!matching.length && <tr><td colSpan={6} className="empty">没有符合条件的物品</td></tr>}
+      <div className="panel-header"><div><h2>库存清单</h2><p>{onlyZero ? `仅显示零库存 · ${matching.length} 种物品` : `${matching.length} 种物品`}</p></div><label className="search"><Icon name="search"/><input aria-label="搜索物品" placeholder="搜索名称、规格或单位" value={search} onChange={e => setSearch(e.target.value)}/></label></div>
+      {items.length === 0 ? <div className="empty"><span className="empty-icon"><Icon name="box"/></span><strong>还没有物品</strong><p>已有 Excel 台账？可以一次导入，不用逐项录入。</p><button onClick={openImport}><Icon name="upload"/>导入现有台账</button></div> : <div className="table-wrap"><table><thead><tr><th>物品 / 规格</th><th>单位</th><th className="number">当前库存</th><th>状态</th><th>操作</th></tr></thead><tbody>
+        {matching.map(item => <tr key={item.id}><td><strong>{item.name}</strong>{item.spec && <small>{item.spec}</small>}</td><td>{item.unit}</td><td className="number stock">{item.stock}</td><td><span className={`tag ${item.stock === 0 ? 'zero' : 'ok'}`}>{item.stock === 0 ? '无库存' : '正常'}</span></td><td><div className="row-actions"><button onClick={() => register(item.id, 'in')}>入库</button><button onClick={() => register(item.id, 'out')}>领用</button><button onClick={() => edit(item)}>编辑</button></div></td></tr>)}
+        {!matching.length && <tr><td colSpan={5} className="empty">没有符合条件的物品</td></tr>}
       </tbody></table></div>}
     </section>
   </>;
@@ -87,8 +86,7 @@ function ItemDialog({ item, close, saved }: { item?: Item; close: () => void; sa
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const level = data.get('level');
-    const fields: ItemFields = { name: String(data.get('name')).trim(), spec: String(data.get('spec')).trim(), unit: String(data.get('unit')).trim(), reorderLevel: level === '' ? null : Number(level) };
+    const fields: ItemFields = { name: String(data.get('name')).trim(), spec: String(data.get('spec')).trim(), unit: String(data.get('unit')).trim() };
     setBusy(true); setError('');
     try { await saved(await api.saveItem(item?.id ?? null, fields)); }
     catch (error) { setError(String(error)); }
@@ -98,7 +96,7 @@ function ItemDialog({ item, close, saved }: { item?: Item; close: () => void; sa
     <form onSubmit={submit}><div className="editor-title"><h2 id="item-dialog-title">{item ? '编辑物品' : '新增物品'}</h2><button type="button" className="icon-button" disabled={busy} aria-label="关闭" onClick={close}><Icon name="close"/></button></div>
       <label>名称<input autoFocus required name="name" defaultValue={item?.name} placeholder="例如：面巾纸"/></label>
       <label>规格<textarea name="spec" defaultValue={item?.spec} placeholder="例如：维达 120 抽" rows={2}/></label>
-      <div className="field-grid"><label>单位<input required name="unit" defaultValue={item?.unit} placeholder="例如：包"/></label><label>补货线<input name="level" type="number" min="0" max="1000000000" step="1" defaultValue={item?.reorderLevel ?? ''} placeholder="留空不提醒"/></label></div>
+      <label>单位<input required name="unit" defaultValue={item?.unit} placeholder="例如：包"/></label>
       <p className="hint">当前库存{item ? `为 ${item.stock} ${item.unit}，` : '从 0 开始，'}仅随入库、领用流水变化。</p>
       {error && <p className="inline-error" role="alert">{error}</p>}
       <div className="form-actions"><button type="button" disabled={busy} onClick={close}>取消</button><button className="primary" disabled={busy}>{busy ? '保存中…' : '保存物品'}</button></div>
@@ -108,7 +106,6 @@ function ItemDialog({ item, close, saved }: { item?: Item; close: () => void; sa
 
 function Register({ items, selected, setSelected, kind, setKind, today, refresh, notify, add }: { items: Item[]; selected: number; setSelected: (id: number) => void; kind: Movement['kind']; setKind: (kind: Movement['kind']) => void; today: string; refresh: () => Promise<void>; notify: Notify; add: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [itemSearch, setItemSearch] = useState('');
   const [error, setError] = useState('');
   const item = items.find(i => i.id === selected);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -129,9 +126,8 @@ function Register({ items, selected, setSelected, kind, setKind, today, refresh,
   return <section className="panel form-panel"><div className="panel-header"><div><h2>登记流水</h2><p>库存不足时，不会保存领用流水。</p></div></div>
     <form onSubmit={submit} className="form-body"><fieldset disabled={busy}>
       <div className="segments" aria-label="流水类型"><button type="button" aria-pressed={kind === 'in'} onClick={() => { setKind('in'); setError(''); }}>入库</button><button type="button" aria-pressed={kind === 'out'} onClick={() => { setKind('out'); setError(''); }}>领用</button></div>
-      <label>筛选物品<input type="search" placeholder="输入名称或规格缩小列表" value={itemSearch} onChange={e => setItemSearch(e.target.value)}/></label>
-      <label>物品<select required value={selected || ''} onChange={e => setSelected(Number(e.target.value))}><option value="">请选择物品</option>{items.filter(i => i.id === selected || `${i.name} ${i.spec}`.toLowerCase().includes(itemSearch.trim().toLowerCase())).map(i => <option key={i.id} value={i.id}>{i.name}{i.spec && ` · ${i.spec.replace(/\n/g, ' ')}`}</option>)}</select></label>
-      {item && <p className="hint">当前库存：<strong>{item.stock} {item.unit}</strong>{item.reorderLevel !== null && item.stock < item.reorderLevel && ' · 待补货'}</p>}
+      <ItemPicker items={items} item={item} onSelect={setSelected}/>
+      {item && <p className="hint">当前库存：<strong>{item.stock} {item.unit}</strong></p>}
       <div className="field-grid"><label>日期<input name="date" type="date" defaultValue={today} min="1900-01-01" max={today} required/></label><label>数量{item ? `（${item.unit}）` : ''}<input name="qty" type="number" min="1" max="1000000000" step="1" required placeholder="请输入正整数"/></label></div>
       {kind === 'out' && <label>领用人<input name="recipient" required placeholder="输入实际领用人姓名"/></label>}
       <label>备注<textarea name="note" rows={2} placeholder="可选"/></label>
@@ -166,7 +162,7 @@ function Reports({ today, notify }: { today: string; notify: Notify }) {
     } catch (error) { notify(String(error), true); }
     finally { setBusy(false); }
   }
-  const shown = ledger?.items.filter(item => `${item.name} ${item.spec}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const shown = ledger?.items.filter(itemSearch(search));
   const active = ledger?.items.find(item => item.id === selected);
   const detail = active && monthView(active, month);
   return <>

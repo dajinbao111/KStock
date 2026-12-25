@@ -1,7 +1,7 @@
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { api } from './api';
 import { Icon } from './Icon';
-import type { Notify } from './model';
+import { newestFirst, type Notify } from './model';
 import { Modal } from './Modal';
 import { makeCheckExcel } from './exportWorkbook';
 import { checkWorkbook, prepareBatch, readWorkbook, type SourceBook, type SourceRow } from './importWorkbook';
@@ -25,7 +25,7 @@ export function ImportPanel({ initialized, notify, complete }: { initialized: bo
   const originalStocks = useMemo(() => new Map(source?.rows.map(row => [row.row, row.stock])), [source]);
   const editing = book?.rows.find(row => row.row === editorRow);
   const original = source?.rows.find(row => row.row === editorRow);
-  const flows = useMemo(() => checks.flatMap(c => c.movements.map(m => ({ ...m, name: c.row.name, row: c.row.row }))), [checks]);
+  const flows = useMemo(() => checks.flatMap(c => c.movements.map(m => ({ ...m, name: c.row.name, row: c.row.row }))).sort(newestFirst), [checks]);
   const receipts = flows.filter(m => m.kind === 'in');
   const issues = flows.filter(m => m.kind === 'out');
 

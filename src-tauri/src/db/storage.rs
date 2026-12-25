@@ -17,10 +17,7 @@ pub fn open_installed(install_dir: &Path, legacy_dir: &Path) -> Result<Connectio
             migrate(&legacy, &target)
                 .map_err(|error| format!("迁移旧台账 {} 失败：{error}", legacy.display()))?;
         }
-        let conn = open(&target)?;
-        conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK;")
-            .map_err(sql)?;
-        Ok::<_, String>(conn)
+        open(&target)
     })();
     result.map_err(|error| format!("无法使用安装目录中的台账 {}。请检查目录写入权限或安装至当前用户可写的目录。详情：{error}", target.display()))
 }

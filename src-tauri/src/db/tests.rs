@@ -33,11 +33,18 @@ fn migrates_wal_and_does_not_replace_an_existing_installation_database() {
         }],
     };
     commit_import(&mut old, &batch).unwrap();
+    old.execute_batch("ALTER TABLE items ADD COLUMN reorder_level INTEGER CHECK (reorder_level >= 0); UPDATE items SET reorder_level=2;").unwrap();
     assert!(legacy.join("inventory.sqlite3-wal").is_file());
     let mut installed = open_installed(&install, &legacy).unwrap();
     let items = list_items(&installed).unwrap();
     assert_eq!(items[0].stock, 3);
-    assert_eq!(items[0].fields.reorder_level, Some(2));
+    let legacy_level: i64 = old
+        .query_row("SELECT reorder_level FROM items", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(legacy_level, 2);
+    assert!(installed
+        .prepare("SELECT reorder_level FROM items")
+        .is_err());
     assert_eq!(
         initial_date(&installed).unwrap().as_deref(),
         Some("2020-06-16")
@@ -103,12 +110,40 @@ fn blocked_data_directory_reports_target_and_leaves_legacy_unchanged() {
     assert_eq!(list_items(&old).unwrap()[0].fields.name, "白纸");
 }
 
+#[test]
+fn ledger_orders_same_item_by_newest_date_then_last_entry() {
+    let mut conn = open(Path::new(":memory:")).unwrap();
+    let id = save_item(&conn, None, &fields("订书机")).unwrap();
+    register(&mut conn, id, &movement(Kind::In, "2020-06-01", 10, "")).unwrap();
+    register(&mut conn, id, &movement(Kind::Out, "2020-06-20", 1, "较新")).unwrap();
+    register(
+        &mut conn,
+        id,
+        &movement(Kind::Out, "2020-06-10", 1, "补录旧单"),
+    )
+    .unwrap();
+    register(
+        &mut conn,
+        id,
+        &movement(Kind::Out, "2020-06-20", 1, "同日后登记"),
+    )
+    .unwrap();
+    let entries = ledger(&conn, 2020).unwrap();
+    let movements = &entries.items[0].movements;
+    assert_eq!(
+        movements
+            .iter()
+            .map(|m| m.recipient.as_str())
+            .collect::<Vec<_>>(),
+        ["同日后登记", "较新", "补录旧单", ""]
+    );
+    assert_eq!(entries.items[0].item.stock, 7);
+}
 fn fields(name: &str) -> ItemFields {
     ItemFields {
         name: name.into(),
         spec: "测试规格".into(),
         unit: "个".into(),
-        reorder_level: Some(2),
     }
 }
 
@@ -186,7 +221,6 @@ fn batch_rolls_back_on_negative_or_mismatch_and_remains_one_time_after_commit() 
     let items = list_items(&conn).unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[1].stock, 0);
-    assert_eq!(items[1].fields.reorder_level, Some(2));
     assert!(commit_import(&mut conn, &batch)
         .unwrap_err()
         .contains("一次"));

@@ -41,7 +41,7 @@ export function App() {
       <div className="brand"><span className="brand-mark"><Icon name="box" /></span><div><strong>办公用品台账</strong><small>KSTOCK</small></div></div>
       <div className="nav-label">工作台</div>
       <nav aria-label="工作台">{nav.map(page => <button className={tab === page.id ? 'nav active' : 'nav'} key={page.id} aria-current={tab === page.id ? 'page' : undefined} onClick={() => goTo(page.id)}><Icon name={page.icon}/>{page.name}{page.id === 'items' && low > 0 && <span className="nav-count">{low}</span>}</button>)}</nav>
-      <div className="local-state"><span />本机台账<small>数据保存在此电脑</small></div>
+      <div className="local-state"><span />本机台账<small>数据保存在安装目录的 data 文件夹</small></div>
     </aside>
     <main>
       <header className="topline"><span>工作台 <b>/</b> {active.name}</span><div className="topline-tools"><ThemePicker/><time dateTime={today}>{today}</time></div></header>

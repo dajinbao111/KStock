@@ -37,8 +37,12 @@ cargo test --manifest-path src-tauri/Cargo.toml db::tests
 npm run tauri -- build
 ```
 
-NSIS 安装包生成在 `src-tauri/target/release/bundle/nsis/`。已有用户可在关闭应用后安装新版；默认数据目录不变。
+NSIS 安装包生成在 `src-tauri/target/release/bundle/nsis/`。安装器默认为当前 Windows 用户安装；请选择当前用户可写的目录。
 
 ## 本机数据
 
-Windows 默认数据库：`%LOCALAPPDATA%\com.kstock.office\inventory.sqlite3`。备份时先关闭应用，再复制整个 `com.kstock.office` 目录。真实 Excel、校验表、数据库和构建产物不纳入版本控制；测试使用虚构数据。
+- **台账位置**：`<安装目录>\data\inventory.sqlite3`，即应用可执行文件旁的 `data` 文件夹。如果目录不可写，应用会提示，不会在其他地方另建空台账。外观偏好仍由本机 WebView 单独保存。
+- **从旧版升级**：关闭旧版应用后安装新版。首次打开时，若安装目录还没有数据库，会从 `%LOCALAPPDATA%\com.kstock.office\inventory.sqlite3` 复制完整台账。旧文件保留为备份；若安装目录已有数据库，不覆盖、不合并。
+- **备份或换机**：先关闭应用，再复制整个 `data` 文件夹。恢复时将它放回可执行文件旁；操作前先备份目标目录已有的数据。
+
+真实 Excel、校验表、数据库和构建产物不纳入版本控制；测试使用虚构数据。

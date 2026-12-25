@@ -3,6 +3,9 @@ use rusqlite::{params, Connection, ErrorCode, OptionalExtension, TransactionBeha
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
 
+mod storage;
+pub use storage::open_installed;
+
 pub type Result<T, E = String> = std::result::Result<T, E>;
 const MAX_QTY: i64 = 1_000_000_000;
 const ITEMS_SQL: &str =

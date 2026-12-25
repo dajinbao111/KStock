@@ -1,4 +1,107 @@
 use super::*;
+use std::fs;
+
+#[test]
+fn fresh_database_is_created_only_in_installation_data_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let install = root.path().join("安装目录");
+    let legacy = root.path().join("旧目录");
+    let conn = open_installed(&install, &legacy).unwrap();
+    assert!(list_items(&conn).unwrap().is_empty());
+    assert!(install.join("data/inventory.sqlite3").is_file());
+    assert!(!legacy.exists());
+}
+
+#[test]
+fn migrates_wal_and_does_not_replace_an_existing_installation_database() {
+    let root = tempfile::tempdir().unwrap();
+    let install = root.path().join("安装目录");
+    let legacy = root.path().join("旧目录");
+    fs::create_dir(&legacy).unwrap();
+    let legacy_path = legacy.join("inventory.sqlite3");
+    let mut old = open(&legacy_path).unwrap();
+    old.execute_batch("PRAGMA wal_autocheckpoint=0").unwrap();
+    let batch = ImportBatch {
+        source_name: "测试.xls".into(),
+        opening_date: "2020-06-16".into(),
+        review_note: "已核对".into(),
+        items: vec![ImportItem {
+            fields: fields("订书机"),
+            opening_qty: 4,
+            source_stock: 3,
+            movements: vec![movement(Kind::Out, "2020-06-20", 1, "张三")],
+        }],
+    };
+    commit_import(&mut old, &batch).unwrap();
+    assert!(legacy.join("inventory.sqlite3-wal").is_file());
+    let mut installed = open_installed(&install, &legacy).unwrap();
+    let items = list_items(&installed).unwrap();
+    assert_eq!(items[0].stock, 3);
+    assert_eq!(items[0].fields.reorder_level, Some(2));
+    assert_eq!(
+        initial_date(&installed).unwrap().as_deref(),
+        Some("2020-06-16")
+    );
+    assert_eq!(
+        ledger(&installed, 2020).unwrap().items[0].movements[0].recipient,
+        "张三"
+    );
+    register(
+        &mut installed,
+        items[0].id,
+        &movement(Kind::In, "2020-06-22", 2, ""),
+    )
+    .unwrap();
+    drop(installed);
+    let reopened = open_installed(&install, &legacy).unwrap();
+    assert_eq!(list_items(&reopened).unwrap()[0].stock, 5);
+    assert_eq!(list_items(&old).unwrap()[0].stock, 3);
+    assert!(legacy_path.is_file());
+}
+
+#[test]
+fn migration_failure_preserves_legacy_and_does_not_publish_an_empty_database() {
+    let root = tempfile::tempdir().unwrap();
+    let install = root.path().join("安装目录");
+    let legacy = root.path().join("旧目录");
+    fs::create_dir(&legacy).unwrap();
+    let legacy_path = legacy.join("inventory.sqlite3");
+    fs::write(&legacy_path, "不是 SQLite 文件").unwrap();
+    let error = open_installed(&install, &legacy).unwrap_err();
+    assert!(error.contains("迁移旧台账"), "{error}");
+    assert_eq!(
+        fs::read_to_string(&legacy_path).unwrap(),
+        "不是 SQLite 文件"
+    );
+    let data_dir = install.join("data");
+    assert_eq!(fs::read_dir(&data_dir).unwrap().count(), 0);
+    fs::remove_file(&legacy_path).unwrap();
+    save_item(&open(&legacy_path).unwrap(), None, &fields("白纸")).unwrap();
+    assert_eq!(
+        list_items(&open_installed(&install, &legacy).unwrap()).unwrap()[0]
+            .fields
+            .name,
+        "白纸"
+    );
+}
+
+#[test]
+fn blocked_data_directory_reports_target_and_leaves_legacy_unchanged() {
+    let root = tempfile::tempdir().unwrap();
+    let install = root.path();
+    let legacy = install.join("旧目录");
+    fs::create_dir(&legacy).unwrap();
+    let legacy_path = legacy.join("inventory.sqlite3");
+    let old = open(&legacy_path).unwrap();
+    save_item(&old, None, &fields("白纸")).unwrap();
+    fs::write(install.join("data"), "占用目录名").unwrap();
+    let error = open_installed(install, &legacy).unwrap_err();
+    assert!(
+        error.contains("目录写入权限") && error.contains("inventory.sqlite3"),
+        "{error}"
+    );
+    assert_eq!(list_items(&old).unwrap()[0].fields.name, "白纸");
+}
 
 fn fields(name: &str) -> ItemFields {
     ItemFields {

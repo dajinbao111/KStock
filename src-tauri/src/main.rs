@@ -4,46 +4,55 @@ mod db;
 
 use db::{ImportBatch, Item, ItemFields, Ledger, Movement, Result};
 use rusqlite::Connection;
-use std::sync::{Mutex, MutexGuard};
+use std::{path::PathBuf, sync::Mutex};
 use tauri::{
     ipc::{InvokeBody, Request},
     AppHandle, Manager, State,
 };
 use tauri_plugin_dialog::DialogExt;
 
-struct Database(Mutex<Connection>);
+struct Database {
+    connection: Mutex<Option<Connection>>,
+    install_dir: PathBuf,
+    legacy_dir: PathBuf,
+}
 
 impl Database {
-    fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
-        self.0
+    fn access<T>(&self, action: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
+        let mut connection = self
+            .connection
             .lock()
-            .map_err(|_| "台账连接不可用，请重启应用。".into())
+            .map_err(|_| "台账连接不可用，请重启应用。")?;
+        if connection.is_none() {
+            *connection = Some(db::open_installed(&self.install_dir, &self.legacy_dir)?);
+        }
+        action(connection.as_mut().expect("connection is initialized"))
     }
 }
 
 #[tauri::command]
 async fn list_items(db: State<'_, Database>) -> Result<Vec<Item>> {
-    db::list_items(&*db.connection()?)
+    db.access(|conn| db::list_items(conn))
 }
 
 #[tauri::command]
 async fn save_item(db: State<'_, Database>, id: Option<i64>, fields: ItemFields) -> Result<i64> {
-    db::save_item(&*db.connection()?, id, &fields)
+    db.access(|conn| db::save_item(conn, id, &fields))
 }
 
 #[tauri::command]
 async fn register(db: State<'_, Database>, item_id: i64, movement: Movement) -> Result<()> {
-    db::register(&mut *db.connection()?, item_id, &movement)
+    db.access(|conn| db::register(conn, item_id, &movement))
 }
 
 #[tauri::command]
 async fn ledger(db: State<'_, Database>, year: i32) -> Result<Ledger> {
-    db::ledger(&*db.connection()?, year)
+    db.access(|conn| db::ledger(conn, year))
 }
 
 #[tauri::command]
 async fn commit_import(db: State<'_, Database>, batch: ImportBatch) -> Result<()> {
-    db::commit_import(&mut *db.connection()?, &batch)
+    db.access(|conn| db::commit_import(conn, &batch))
 }
 
 #[tauri::command]
@@ -83,10 +92,15 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let dir = app.path().app_local_data_dir()?;
-            std::fs::create_dir_all(&dir)?;
-            let conn = db::open(&dir.join("inventory.sqlite3")).map_err(std::io::Error::other)?;
-            app.manage(Database(Mutex::new(conn)));
+            let exe = std::env::current_exe()?;
+            let install_dir = exe
+                .parent()
+                .ok_or_else(|| std::io::Error::other("无法确定安装目录"))?;
+            app.manage(Database {
+                connection: Mutex::new(None),
+                install_dir: install_dir.to_owned(),
+                legacy_dir: app.path().app_local_data_dir()?,
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
